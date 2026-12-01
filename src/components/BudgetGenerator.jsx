@@ -141,6 +141,14 @@ function formatDiscountInputARS(val) {
   return num.toLocaleString('es-AR', { maximumFractionDigits: 2 });
 }
 
+function getLocalTodayISO() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export default function BudgetGenerator({
   products,
   previewScale,
@@ -148,7 +156,7 @@ export default function BudgetGenerator({
   onBudgetExportedRef,
   onGoToAdmin
 }) {
-  const todayISO = new Date().toISOString().slice(0, 10);
+  const todayISO = getLocalTodayISO();
 
   // Tipo de documento ('presupuesto' | 'resumen') y categoría activa
   const [documentType, setDocumentType] = useState('presupuesto');
