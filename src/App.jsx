@@ -67,11 +67,15 @@ export default function App() {
         typeof onBudgetExportedRef.current?.getCurrentNumber === 'function'
           ? onBudgetExportedRef.current.getCurrentNumber()
           : null;
+      const filePrefix =
+        typeof onBudgetExportedRef.current?.getFilePrefix === 'function'
+          ? onBudgetExportedRef.current.getFilePrefix()
+          : 'Presupuesto';
 
       const fileName =
         activeTab === 'catalogo'
           ? `Catalogo_Vorticer_Studio_${dateStr}.pdf`
-          : `Presupuesto_${currentBudgetNum || '0001'}_Vorticer_Studio_${dateStr}.pdf`;
+          : `${filePrefix}_${currentBudgetNum || '0001'}_Vorticer_Studio_${dateStr}.pdf`;
 
       const { exportContainerToPDF } = await import('./utils/exportPdf');
       await exportContainerToPDF(printComponentRef.current, fileName);

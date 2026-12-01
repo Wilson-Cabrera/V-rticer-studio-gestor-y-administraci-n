@@ -7,8 +7,35 @@ import {
 } from '../data/initialProducts';
 import { supabase } from '../lib/supabase';
 
-const DEFAULT_CONDITIONS =
+const DEFAULT_CONDITIONS_PRESUPUESTO =
   'Presupuesto válido por 15 días. Forma de pago: 50% anticipo, 50% contra entrega.';
+const DEFAULT_CONDITIONS_RESUMEN =
+  'Detalle correspondiente a los servicios realizados. Forma de pago: transferencia bancaria / efectivo.';
+
+const DOCUMENT_TYPES = {
+  presupuesto: {
+    id: 'presupuesto',
+    label: 'Presupuesto',
+    shortBadge: 'Presupuesto',
+    description: 'Cotización para trabajos a futuro',
+    pdfEyebrow: 'COTIZACIÓN COMERCIAL',
+    pdfTitle: 'PRESUPUESTO',
+    filePrefix: 'Presupuesto',
+    defaultConditions: DEFAULT_CONDITIONS_PRESUPUESTO,
+    totalLabel: 'Total Presupuesto'
+  },
+  resumen: {
+    id: 'resumen',
+    label: 'Servicios Realizados',
+    shortBadge: 'Resumen',
+    description: 'Resumen para cobrar trabajos ya hechos',
+    pdfEyebrow: 'SERVICIOS REALIZADOS',
+    pdfTitle: 'RESUMEN DE SERVICIOS',
+    filePrefix: 'Resumen_Servicios',
+    defaultConditions: DEFAULT_CONDITIONS_RESUMEN,
+    totalLabel: 'Total a Abonar'
+  }
+};
 
 /**
  * Estima la altura visual en píxeles de una fila de ítem en la tabla A4
@@ -123,7 +150,8 @@ export default function BudgetGenerator({
 }) {
   const todayISO = new Date().toISOString().slice(0, 10);
 
-  // Categoría activa del presupuesto
+  // Tipo de documento ('presupuesto' | 'resumen') y categoría activa
+  const [documentType, setDocumentType] = useState('presupuesto');
   const [budgetCategory, setBudgetCategory] = useState('marketing');
   const [savedBudgetsCategoryFilter, setSavedBudgetsCategoryFilter] = useState('all');
 
@@ -152,7 +180,7 @@ export default function BudgetGenerator({
 
   const [items, setItems] = useState([]);
 
-  const [condiciones, setCondiciones] = useState(DEFAULT_CONDITIONS);
+  const [condiciones, setCondiciones] = useState(DEFAULT_CONDITIONS_PRESUPUESTO);
   const [ivaPct, setIvaPct] = useState(21);
   const [descuentoTipo, setDescuentoTipo] = useState('porcentaje');
   const [descuentoPct, setDescuentoPct] = useState(0);
@@ -284,11 +312,30 @@ export default function BudgetGenerator({
   const ivaMonto = baseImponible * (Math.max(0, Number(ivaPct) || 0) / 100);
   const totalFinal = baseImponible + ivaMonto;
 
+  const activeDocType = DOCUMENT_TYPES[documentType] || DOCUMENT_TYPES.presupuesto;
+
+  const handleDocumentTypeChange = (nextType) => {
+    const nextConfig = DOCUMENT_TYPES[nextType] || DOCUMENT_TYPES.presupuesto;
+    setDocumentType(nextConfig.id);
+    setCondiciones((prev) => {
+      const trimmed = (prev || '').trim();
+      if (
+        trimmed === DEFAULT_CONDITIONS_PRESUPUESTO ||
+        trimmed === DEFAULT_CONDITIONS_RESUMEN ||
+        trimmed === ''
+      ) {
+        return nextConfig.defaultConditions;
+      }
+      return prev;
+    });
+  };
+
   // Exponer funciones al botón superior "Descargar Presupuesto PDF"
   useEffect(() => {
     if (!onBudgetExportedRef) return;
     onBudgetExportedRef.current = {
       getCurrentNumber: () => budgetNumber,
+      getFilePrefix: () => activeDocType.filePrefix,
       advanceAfterExport: async () => {
         const usedNumInt = Math.max(minAllowedNumber, parseBudgetNum(budgetNumber));
         const formattedUsed = formatBudgetNum(usedNumInt);
@@ -297,6 +344,7 @@ export default function BudgetGenerator({
         try {
           const payload = {
             numero: formattedUsed,
+            tipo_documento: documentType,
             categoria: budgetCategory,
             titulo: `#${formattedUsed} - ${clientName}`,
             cliente_id: selectedClientId || null,
@@ -346,13 +394,15 @@ export default function BudgetGenerator({
         const nextNum = await commitAndAdvanceCounter(usedNumInt);
         setSavedCurrentBudgetId(null);
         triggerFeedback(
-          `Presupuesto #${formattedUsed} descargado. Próximo número correlativo: #${formatBudgetNum(nextNum)}.`
+          `${activeDocType.label} #${formattedUsed} descargado. Próximo número correlativo: #${formatBudgetNum(nextNum)}.`
         );
       }
     };
   }, [
     onBudgetExportedRef,
     budgetNumber,
+    documentType,
+    activeDocType,
     budgetCategory,
     minAllowedNumber,
     client,
@@ -490,6 +540,7 @@ export default function BudgetGenerator({
 
       const payload = {
         numero: formattedUsed,
+        tipo_documento: documentType,
         categoria: budgetCategory,
         titulo: `#${formattedUsed} - ${clientName}`,
         cliente_id: selectedClientId || null,
@@ -550,6 +601,8 @@ export default function BudgetGenerator({
   };
 
   const handleLoadBudget = (entry) => {
+    const loadedDocType = entry.tipo_documento === 'resumen' ? 'resumen' : 'presupuesto';
+    setDocumentType(loadedDocType);
     if (entry.categoria) {
       setBudgetCategory(entry.categoria);
     }
@@ -566,7 +619,7 @@ export default function BudgetGenerator({
       });
     }
     setItems(Array.isArray(entry.items) ? entry.items : []);
-    setCondiciones(entry.notas ?? DEFAULT_CONDITIONS);
+    setCondiciones(entry.notas ?? DOCUMENT_TYPES[loadedDocType].defaultConditions);
     setIvaPct(entry.iva_porcentaje ?? 21);
     const loadedTipo = entry.descuento_tipo === 'monto' ? 'monto' : 'porcentaje';
     setDescuentoTipo(loadedTipo);
@@ -653,7 +706,7 @@ export default function BudgetGenerator({
           </div>
         )}
 
-        {/* PASO 1: ÁREA / RUBRO DEL PRESUPUESTO */}
+        {/* PASO 1: TIPO DE DOCUMENTO Y RUBRO */}
         <section className="bg-[#1F2A37] border border-gray-700/80 rounded-2xl p-5 space-y-3.5 shadow-md">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -661,13 +714,13 @@ export default function BudgetGenerator({
                 1
               </span>
               <h2 className="text-xs font-bold tracking-wider uppercase text-[#F7F9FC]">
-                Rubro del Presupuesto
+                Tipo de Documento y Rubro
               </h2>
             </div>
 
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-[#111827] border border-gray-700 text-[#7BCBFF]">
-                Presupuesto #{budgetNumber}
+                {activeDocType.shortBadge} #{budgetNumber}
               </span>
               <button
                 type="button"
@@ -720,6 +773,11 @@ export default function BudgetGenerator({
                           <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-[#6A5CFF]/25 text-[#7BCBFF] flex-shrink-0">
                             {bCat.shortLabel}
                           </span>
+                          {b.tipo_documento === 'resumen' && (
+                            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 flex-shrink-0">
+                              Resumen
+                            </span>
+                          )}
                           <span className="font-bold text-[#F7F9FC] truncate">
                             {b.titulo}
                           </span>
@@ -749,8 +807,45 @@ export default function BudgetGenerator({
             </div>
           )}
 
-          {/* Grilla 2x2 cómoda para elegir el rubro sin que se corte ningún texto */}
+          {/* Selector de Tipo de Documento: Presupuesto vs. Servicios Realizados */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {Object.values(DOCUMENT_TYPES).map((doc) => {
+              const isSelected = documentType === doc.id;
+              return (
+                <button
+                  key={doc.id}
+                  type="button"
+                  onClick={() => handleDocumentTypeChange(doc.id)}
+                  className={`px-3.5 py-2.5 rounded-xl text-left transition cursor-pointer border flex items-center justify-between gap-2 ${
+                    isSelected
+                      ? 'bg-[#6A5CFF]/20 text-[#F7F9FC] border-[#7BCBFF] shadow-sm'
+                      : 'bg-[#111827] text-[#94A3B8] hover:text-[#F7F9FC] border-gray-700 hover:border-gray-600'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold block truncate">{doc.label}</span>
+                    <span
+                      className={`text-[10px] block truncate ${
+                        isSelected ? 'text-[#7BCBFF]' : 'text-[#94A3B8]/80'
+                      }`}
+                    >
+                      {doc.description}
+                    </span>
+                  </div>
+                  {isSelected && (
+                    <span className="w-2 h-2 rounded-full bg-[#7BCBFF] flex-shrink-0" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="border-t border-gray-700/70 pt-3">
+            <span className="block text-[11px] font-semibold text-[#94A3B8] mb-2">
+              Rubro / Área de servicios
+            </span>
+            {/* Grilla 2x2 cómoda para elegir el rubro sin que se corte ningún texto */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {VORTICER_CATEGORIES.map((cat) => {
               const isSelected = budgetCategory === cat.id;
               const catCount = products.filter(
@@ -783,6 +878,7 @@ export default function BudgetGenerator({
                 </button>
               );
             })}
+            </div>
           </div>
         </section>
 
@@ -1206,7 +1302,9 @@ export default function BudgetGenerator({
             </div>
 
             <div className="flex items-center justify-between pt-2.5 border-t border-gray-700">
-              <span className="text-sm font-extrabold text-[#F7F9FC]">Total Presupuesto</span>
+              <span className="text-sm font-extrabold text-[#F7F9FC]">
+                {activeDocType.totalLabel}
+              </span>
               <span className="text-xl font-black text-vorticer-gradient">
                 {formatCurrencyARS(totalFinal, 2)}
               </span>
@@ -1244,7 +1342,7 @@ export default function BudgetGenerator({
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-[#7BCBFF]" />
             <span>
-              Vista previa Hoja A4 — Presupuesto #{budgetNumber} ({activeCategoryMeta.shortLabel})
+              Vista previa Hoja A4 — {activeDocType.label} #{budgetNumber} ({activeCategoryMeta.shortLabel})
             </span>
           </div>
           <span className="px-2.5 py-0.5 rounded-full bg-[#1F2A37] border border-gray-700 text-[#7BCBFF] font-semibold">
@@ -1287,11 +1385,11 @@ export default function BudgetGenerator({
                       <div className="flex items-start justify-between border-b-2 border-[#1F2A37] pb-4">
                         <div>
                           <span className="text-[11px] font-bold uppercase tracking-widest text-[#6A5CFF] block">
-                            COTIZACIÓN COMERCIAL · {activeCategoryMeta.pdfSubtitle}
+                            {activeDocType.pdfEyebrow} · {activeCategoryMeta.pdfSubtitle}
                             {pages.length > 1 ? ` · HOJA ${pageIdx + 1} DE ${pages.length}` : ''}
                           </span>
                           <h1 className="text-[26px] font-black text-[#1F2A37] tracking-tight uppercase leading-none mt-1">
-                            PRESUPUESTO #{budgetNumber || '0001'}
+                            {activeDocType.pdfTitle} #{budgetNumber || '0001'}
                           </h1>
                         </div>
 
