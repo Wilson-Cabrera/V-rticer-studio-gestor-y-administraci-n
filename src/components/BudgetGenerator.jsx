@@ -135,7 +135,9 @@ export default function BudgetGenerator({
 
   const [condiciones, setCondiciones] = useState(DEFAULT_CONDITIONS);
   const [ivaPct, setIvaPct] = useState(21);
+  const [descuentoTipo, setDescuentoTipo] = useState('porcentaje');
   const [descuentoPct, setDescuentoPct] = useState(0);
+  const [descuentoFijo, setDescuentoFijo] = useState(0);
 
   const [savedClients, setSavedClients] = useState([]);
   const [savedBudgets, setSavedBudgets] = useState([]);
@@ -248,7 +250,17 @@ export default function BudgetGenerator({
     (acc, item) => acc + (Number(item.cantidad) || 0) * (Number(item.precioUnitario) || 0),
     0
   );
-  const descuentoMonto = subtotal * (Math.max(0, Number(descuentoPct) || 0) / 100);
+  const rawDescuentoPct = Math.min(100, Math.max(0, Number(descuentoPct) || 0));
+  const rawDescuentoFijo = Math.max(0, Number(descuentoFijo) || 0);
+  const descuentoMonto =
+    descuentoTipo === 'monto'
+      ? Math.min(subtotal, rawDescuentoFijo)
+      : subtotal * (rawDescuentoPct / 100);
+  const tieneDescuento = descuentoMonto > 0;
+  const descuentoLabel =
+    descuentoTipo === 'monto' ? 'Descuento' : `Descuento (${rawDescuentoPct}%)`;
+  const descuentoExcedeSubtotal =
+    descuentoTipo === 'monto' && subtotal > 0 && rawDescuentoFijo > subtotal;
   const baseImponible = Math.max(0, subtotal - descuentoMonto);
   const ivaMonto = baseImponible * (Math.max(0, Number(ivaPct) || 0) / 100);
   const totalFinal = baseImponible + ivaMonto;
@@ -275,7 +287,9 @@ export default function BudgetGenerator({
             notas: condiciones,
             subtotal,
             iva_porcentaje: Number(ivaPct) || 0,
-            descuento_porcentaje: Number(descuentoPct) || 0,
+            descuento_tipo: descuentoTipo,
+            descuento_porcentaje: descuentoTipo === 'porcentaje' ? rawDescuentoPct : 0,
+            descuento_monto: descuentoMonto,
             monto_total: totalFinal,
             estado: 'exportado'
           };
@@ -330,7 +344,9 @@ export default function BudgetGenerator({
     condiciones,
     subtotal,
     ivaPct,
-    descuentoPct,
+    descuentoTipo,
+    rawDescuentoPct,
+    descuentoMonto,
     totalFinal,
     commitAndAdvanceCounter,
     triggerFeedback
@@ -464,7 +480,9 @@ export default function BudgetGenerator({
         notas: condiciones,
         subtotal,
         iva_porcentaje: Number(ivaPct) || 0,
-        descuento_porcentaje: Number(descuentoPct) || 0,
+        descuento_tipo: descuentoTipo,
+        descuento_porcentaje: descuentoTipo === 'porcentaje' ? rawDescuentoPct : 0,
+        descuento_monto: descuentoMonto,
         monto_total: totalFinal,
         estado: 'emitido'
       };
@@ -531,7 +549,15 @@ export default function BudgetGenerator({
     setItems(Array.isArray(entry.items) ? entry.items : []);
     setCondiciones(entry.notas ?? DEFAULT_CONDITIONS);
     setIvaPct(entry.iva_porcentaje ?? 21);
-    setDescuentoPct(entry.descuento_porcentaje ?? 0);
+    const loadedTipo = entry.descuento_tipo === 'monto' ? 'monto' : 'porcentaje';
+    setDescuentoTipo(loadedTipo);
+    if (loadedTipo === 'monto') {
+      setDescuentoFijo(entry.descuento_monto ?? 0);
+      setDescuentoPct(0);
+    } else {
+      setDescuentoPct(entry.descuento_porcentaje ?? 0);
+      setDescuentoFijo(0);
+    }
     setShowSavedBudgetsModal(false);
     triggerFeedback(
       `Se cargaron los datos de "${entry.titulo}" (manteniendo el número actual #${budgetNumber}).`
@@ -1075,16 +1101,68 @@ export default function BudgetGenerator({
             </div>
 
             <div>
-              <label className="block text-xs text-[#94A3B8] mb-1">Descuento (%)</label>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                step="1"
-                value={descuentoPct}
-                onChange={(e) => setDescuentoPct(e.target.value)}
-                className="w-full text-xs bg-[#111827] border border-gray-700 rounded-xl px-3.5 py-2.5 text-[#F7F9FC] font-bold focus:outline-none focus:border-[#7BCBFF]"
-              />
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs text-[#94A3B8]">
+                  Descuento ({descuentoTipo === 'monto' ? '$' : '%'})
+                </label>
+                <div className="inline-flex rounded-lg bg-[#111827] border border-gray-700 p-0.5 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setDescuentoTipo('porcentaje')}
+                    className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
+                      descuentoTipo === 'porcentaje'
+                        ? 'bg-[#6A5CFF] text-[#F7F9FC]'
+                        : 'text-[#94A3B8] hover:text-[#F7F9FC]'
+                    }`}
+                  >
+                    %
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDescuentoTipo('monto')}
+                    className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
+                      descuentoTipo === 'monto'
+                        ? 'bg-[#6A5CFF] text-[#F7F9FC]'
+                        : 'text-[#94A3B8] hover:text-[#F7F9FC]'
+                    }`}
+                  >
+                    $
+                  </button>
+                </div>
+              </div>
+
+              {descuentoTipo === 'porcentaje' ? (
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="1"
+                  value={descuentoPct}
+                  onChange={(e) => setDescuentoPct(e.target.value)}
+                  className="w-full text-xs bg-[#111827] border border-gray-700 rounded-xl px-3.5 py-2.5 text-[#F7F9FC] font-bold focus:outline-none focus:border-[#7BCBFF]"
+                />
+              ) : (
+                <div className="relative">
+                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-[#7BCBFF] pointer-events-none">
+                    $
+                  </span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1000"
+                    value={descuentoFijo}
+                    onChange={(e) => setDescuentoFijo(e.target.value)}
+                    placeholder="Ej: 110000"
+                    className="w-full text-xs bg-[#111827] border border-gray-700 rounded-xl pl-7 pr-3.5 py-2.5 text-[#F7F9FC] font-bold placeholder-[#94A3B8]/50 focus:outline-none focus:border-[#7BCBFF]"
+                  />
+                </div>
+              )}
+
+              {descuentoExcedeSubtotal && (
+                <p className="text-[10px] text-amber-400 mt-1">
+                  Topeado al subtotal ({formatCurrencyARS(subtotal, 0)}).
+                </p>
+              )}
             </div>
           </div>
 
@@ -1094,9 +1172,9 @@ export default function BudgetGenerator({
               <span className="font-bold text-[#F7F9FC]">{formatCurrencyARS(subtotal, 2)}</span>
             </div>
 
-            {Number(descuentoPct) > 0 && (
+            {tieneDescuento && (
               <div className="flex items-center justify-between text-rose-400">
-                <span>Descuento ({descuentoPct}%)</span>
+                <span>{descuentoLabel}</span>
                 <span className="font-bold">-{formatCurrencyARS(descuentoMonto, 2)}</span>
               </div>
             )}
@@ -1345,9 +1423,9 @@ export default function BudgetGenerator({
                             </span>
                           </div>
 
-                          {Number(descuentoPct) > 0 && (
+                          {tieneDescuento && (
                             <div className="flex justify-between text-xs text-rose-600">
-                              <span className="font-semibold">Descuento ({descuentoPct}%)</span>
+                              <span className="font-semibold">{descuentoLabel}</span>
                               <span className="font-bold">
                                 -{formatCurrencyARS(descuentoMonto, 2)}
                               </span>
