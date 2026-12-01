@@ -95,6 +95,25 @@ function parseBudgetNum(str) {
   return isNaN(n) ? 0 : Math.max(0, n);
 }
 
+/**
+ * Parsea un monto ingresado en formato argentino (punto = miles, coma = decimales).
+ * Ej: "1.100.000" -> 1100000, "110.000,50" -> 110000.5, "110000" -> 110000
+ */
+function parseDiscountAmountARS(val) {
+  if (typeof val === 'number') return isNaN(val) ? 0 : Math.max(0, val);
+  const raw = String(val || '').replace(/[^0-9.,]/g, '');
+  if (!raw) return 0;
+  const cleaned = raw.replace(/\./g, '').replace(',', '.');
+  const num = parseFloat(cleaned);
+  return isNaN(num) ? 0 : Math.max(0, num);
+}
+
+function formatDiscountInputARS(val) {
+  const num = parseDiscountAmountARS(val);
+  if (num <= 0) return '';
+  return num.toLocaleString('es-AR', { maximumFractionDigits: 2 });
+}
+
 export default function BudgetGenerator({
   products,
   previewScale,
@@ -137,7 +156,7 @@ export default function BudgetGenerator({
   const [ivaPct, setIvaPct] = useState(21);
   const [descuentoTipo, setDescuentoTipo] = useState('porcentaje');
   const [descuentoPct, setDescuentoPct] = useState(0);
-  const [descuentoFijo, setDescuentoFijo] = useState(0);
+  const [descuentoFijo, setDescuentoFijo] = useState('');
 
   const [savedClients, setSavedClients] = useState([]);
   const [savedBudgets, setSavedBudgets] = useState([]);
@@ -251,7 +270,7 @@ export default function BudgetGenerator({
     0
   );
   const rawDescuentoPct = Math.min(100, Math.max(0, Number(descuentoPct) || 0));
-  const rawDescuentoFijo = Math.max(0, Number(descuentoFijo) || 0);
+  const rawDescuentoFijo = parseDiscountAmountARS(descuentoFijo);
   const descuentoMonto =
     descuentoTipo === 'monto'
       ? Math.min(subtotal, rawDescuentoFijo)
@@ -552,11 +571,11 @@ export default function BudgetGenerator({
     const loadedTipo = entry.descuento_tipo === 'monto' ? 'monto' : 'porcentaje';
     setDescuentoTipo(loadedTipo);
     if (loadedTipo === 'monto') {
-      setDescuentoFijo(entry.descuento_monto ?? 0);
+      setDescuentoFijo(formatDiscountInputARS(entry.descuento_monto ?? 0));
       setDescuentoPct(0);
     } else {
       setDescuentoPct(entry.descuento_porcentaje ?? 0);
-      setDescuentoFijo(0);
+      setDescuentoFijo('');
     }
     setShowSavedBudgetsModal(false);
     triggerFeedback(
@@ -1147,12 +1166,14 @@ export default function BudgetGenerator({
                     $
                   </span>
                   <input
-                    type="number"
-                    min="0"
-                    step="1000"
+                    type="text"
+                    inputMode="decimal"
                     value={descuentoFijo}
-                    onChange={(e) => setDescuentoFijo(e.target.value)}
-                    placeholder="Ej: 110000"
+                    onChange={(e) =>
+                      setDescuentoFijo(e.target.value.replace(/[^0-9.,]/g, ''))
+                    }
+                    onBlur={() => setDescuentoFijo(formatDiscountInputARS(descuentoFijo))}
+                    placeholder="Ej: 110.000"
                     className="w-full text-xs bg-[#111827] border border-gray-700 rounded-xl pl-7 pr-3.5 py-2.5 text-[#F7F9FC] font-bold placeholder-[#94A3B8]/50 focus:outline-none focus:border-[#7BCBFF]"
                   />
                 </div>
